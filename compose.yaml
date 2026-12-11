@@ -1,0 +1,109 @@
+x-app: &app
+  image: seat-reservations:local
+  build: .
+  environment: &app-environment
+    MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
+    RABBITMQ_URL: amqp://tickets:tickets-local@rabbitmq:5672
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4318
+    OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+    OTEL_TRACES_EXPORTER: otlp
+    OTEL_METRICS_EXPORTER: otlp
+    OTEL_LOGS_EXPORTER: otlp
+    OTEL_METRIC_EXPORT_INTERVAL: '5000'
+    OTEL_SERVICE_NAME: reservation-api
+  depends_on:
+    mongo:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+
+services:
+  api:
+    <<: *app
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  worker:
+    <<: *app
+    command: [node, dist/worker.js]
+    environment:
+      <<: *app-environment
+      OTEL_SERVICE_NAME: reservation-worker
+      PAYMENT_MIN_LATENCY_MS: ${PAYMENT_MIN_LATENCY_MS:-200}
+      PAYMENT_MAX_LATENCY_MS: ${PAYMENT_MAX_LATENCY_MS:-1500}
+      PAYMENT_DECLINE_RATE: ${PAYMENT_DECLINE_RATE:-0.2}
+
+  proxy:
+    image: haproxy:3.2-alpine
+    ports:
+      - '8080:8080'
+    volumes:
+      - ./infra/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - api
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/health/ready]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  mongo:
+    image: mongo:8.0
+    command: [--replSet, rs0, --bind_ip_all, --wiredTigerCacheSizeGB, '0.5']
+    ports:
+      - '127.0.0.1:${MONGO_PORT:-27017}:27017'
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      # Configura o replica set no primeiro boot e só indica saúde após a eleição.
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - >-
+          const state = db.hello();
+          if (!state.setName) rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'mongo:27017'}]});
+          quit(state.setName === 'rs0' && state.isWritablePrimary ? 0 : 1);
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4.3-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: tickets
+      RABBITMQ_DEFAULT_PASS: tickets-local
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: '+S 2:2'
+      RABBITMQ_CTL_ERL_ARGS: '+S 1:1'
+    ports:
+      - '127.0.0.1:${RABBITMQ_PORT:-5672}:5672'
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  grafana:
+    image: grafana/otel-lgtm:0.11.0
+    ports:
+      - '127.0.0.1:3000:3000'
+    environment:
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/seat-dashboards/seat-reservations.json
+      GF_PLUGINS_DISABLE_PLUGINS: grafana-lokiexplore-app
+    volumes:
+      - grafana-data:/data
+      - ./infra/grafana/dashboards:/otel-lgtm/seat-dashboards:ro
+      - ./infra/grafana/dashboard-provider.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/seat-reservations.yaml:ro
+      - ./infra/grafana/alert-rules.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/seat-reservations.yaml:ro
+
+volumes:
+  mongo-data:
+  rabbitmq-data:
+  grafana-data:

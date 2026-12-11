@@ -1,0 +1,44 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: reservation-api
+    folder: Reserva de assentos
+    interval: 1m
+    rules:
+      - uid: seat-api-sustained-5xx
+        title: Erros 5xx sustentados na API
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              refId: A
+              expr: 'sum(rate(seat_http_requests_total{status_code=~"5..",route!~"/health/.*"}[5m])) or vector(0)'
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 0
+              to: 0
+            model:
+              refId: B
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: math
+              expression: '$A > 0.1'
+        for: 5m
+        noDataState: NoData
+        execErrState: Error
+        annotations:
+          __dashboardUid__: seat-reservations
+          __panelId__: '3'
+          summary: Respostas 5xx acima de 6 por minuto na API.
+          description: A média móvel de 5 minutos ficou acima do limite por 5 minutos. Confira as rotas com erro no dashboard e use o trace_id dos logs para investigar.
+        labels:
+          severity: warning

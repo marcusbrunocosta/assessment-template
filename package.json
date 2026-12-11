@@ -1,0 +1,32 @@
+{
+  "name": "seat-reservations",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/test/unit/*.test.js .test-dist/test/integration/*.test.js",
+    "test:unit": "tsc -p tsconfig.test.json && node --test .test-dist/test/unit/*.test.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.9",
+    "@nestjs/core": "^11.1.9",
+    "@nestjs/platform-express": "^11.1.9",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/sdk-node": "^0.302.0",
+    "amqp-connection-manager": "^5.0.1",
+    "amqplib": "^2.4.3",
+    "mongodb": "^7.10.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.5",
+    "@types/node": "^24.10.1",
+    "typescript": "~5.9.3"
+  }
+}
